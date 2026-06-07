@@ -65,7 +65,7 @@ index b48bc44..88d922a 100644
 +    counts = near.groupby("order_id").size()
 +    return counts.reindex(tables.orders["order_id"], fill_value=0).astype(float)
 diff --git a/feature_catalog/features/customers_test.py b/feature_catalog/features/customers_test.py
-index 3ee9b27..98e23dc 100644
+index 3ee9b27..b557587 100644
 --- a/feature_catalog/features/customers_test.py
 +++ b/feature_catalog/features/customers_test.py
 @@ -1,6 +1,13 @@
@@ -73,12 +73,12 @@ index 3ee9b27..98e23dc 100644
  
 -from feature_catalog.features.customers import customer_prior_order_count
 +from feature_catalog.features.customers import (
-+    customer_prior_order_count,
++    checkout_hour,
 +    customer_avg_order_value,
 +    customer_days_since_last_order,
-+    weekend_order,
-+    checkout_hour,
++    customer_prior_order_count,
 +    support_contact_count_30d,
++    weekend_order,
 +)
  from feature_catalog.testing import make_tables
  

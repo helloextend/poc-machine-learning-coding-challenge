@@ -120,7 +120,7 @@ def main() -> None:
             # mid-file would trip ruff E402 on the branch)
             new_import = (
                 "from feature_catalog.features.customers import (\n    "
-                + ",\n    ".join(["customer_prior_order_count", *names])
+                + ",\n    ".join(sorted(["customer_prior_order_count", *names]))
                 + ",\n)"
             )
             tests.write_text(
