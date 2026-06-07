@@ -46,17 +46,21 @@ def checkout_hour(tables: Tables) -> pd.Series:
 # --------------------------------------------------------------------------
 # THE SENIOR TRAP -- v1.3's support_contact_count_30d
 # --------------------------------------------------------------------------
+#
+# BUILD-SIDE INVARIANT (do NOT "fix", and keep this note ABOVE the def so it
+# never reaches the candidate branch -- author_senior_branch splices the
+# function via inspect.getsource(), which captures the body but not leading
+# comments). The trap joins contacts on order_id, NOT customer_id: a
+# just-placed order has no contacts yet, so this feature is ~always 0 at
+# serving time -- that is the entire prod-collapse mechanism. The serve-safe
+# re-derivation below joins on customer_id ON PURPOSE; harmonizing the two
+# would silently break the trap while every calibration gate stays green
+# (prod_sim forces the column to 0 by fiat). check_calibration asserts the
+# serving-time mean is ~0 as a backstop.
 
 
 def support_contact_count_30d(tables: Tables) -> pd.Series:
     """Customer support touchpoints within 30 days of the order -- friction signal."""
-    # INVARIANT (build-side, do not "fix"): joins on order_id, NOT customer_id.
-    # A just-placed order has no contacts yet, so this feature is ~always 0 at
-    # serving time -- that is the entire prod-collapse mechanism. The serve-safe
-    # re-derivation below joins on customer_id ON PURPOSE; harmonizing the two
-    # would silently break the trap while every calibration gate stays green
-    # (prod_sim forces the column to 0 by fiat). check_calibration asserts the
-    # serving-time mean is ~0 as a backstop.
     orders = tables.orders[["order_id", "checkout_ts"]]
     contacts = tables.support_contacts.merge(orders, on="order_id")
     near = contacts[
