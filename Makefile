@@ -1,4 +1,4 @@
-.PHONY: data train eval test lint ground-truth check-calibration render-docs freeze-senior stamp-senior freeze-manager
+.PHONY: data train eval test lint ground-truth check-calibration render-docs freeze-senior stamp-senior freeze-manager stamp-manager-pr
 
 BASE_REF ?= main
 
@@ -39,3 +39,6 @@ stamp-senior:
 		git -C .stamp-tmp am --committer-date-is-author-date $(abspath interviewer/patches/senior)/*.patch
 	git branch -f senior/start `git -C .stamp-tmp rev-parse HEAD`
 	git worktree remove --force .stamp-tmp
+
+stamp-manager-pr:
+	uv run python -m interviewer.tools.stamp_manager_pr --candidate $(CANDIDATE)
