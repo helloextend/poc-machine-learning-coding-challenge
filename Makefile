@@ -1,4 +1,4 @@
-.PHONY: data train eval test lint ground-truth check-calibration render-docs freeze-senior stamp-senior
+.PHONY: data train eval test lint ground-truth check-calibration render-docs freeze-senior stamp-senior freeze-manager
 
 BASE_REF ?= main
 
@@ -28,6 +28,9 @@ render-docs:
 
 freeze-senior:
 	uv run python -m interviewer.tools.author_senior_branch
+
+freeze-manager:
+	uv run python -m interviewer.tools.author_alex_pr
 
 stamp-senior:
 	git worktree remove --force .stamp-tmp 2>/dev/null || true
