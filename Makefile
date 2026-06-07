@@ -1,4 +1,4 @@
-.PHONY: data train eval test lint ground-truth check-calibration
+.PHONY: data train eval test lint ground-truth check-calibration render-docs
 
 data:
 	uv run python data/generate.py
@@ -20,3 +20,6 @@ ground-truth:
 
 check-calibration:
 	uv run python -m interviewer.tools.check_calibration
+
+render-docs:
+	uv run python -m interviewer.tools.render_docs
