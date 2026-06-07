@@ -1,0 +1,20 @@
+{
+  "seed": 412,
+  "main_honest_auc": 0.7405,
+  "v13_random_auc": 0.9098,
+  "v13_temporal_auc": 0.9112,
+  "prod_sim_auc": 0.7405,
+  "leak_gain_share": 0.8158,
+  "senior_honest_auc": 0.7455,
+  "rederived_auc": 0.7681,
+  "rederived_lift": 0.0226,
+  "alex_kfold_auc": 0.9204,
+  "alex_prod_sim_auc": 0.778,
+  "manager_ablation_auc": 0.7773,
+  "part2_auc": 0.7773,
+  "part2_lift": 0.0368,
+  "post_checkout_contact_share": 0.9149,
+  "leak_serving_time_mean": 0.0307,
+  "monthly_return_rate_first": 0.2015,
+  "monthly_return_rate_last": 0.4236
+}
