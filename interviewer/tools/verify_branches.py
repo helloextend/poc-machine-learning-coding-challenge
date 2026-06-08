@@ -53,9 +53,12 @@ def _checks(worktree: Path, expectations: dict) -> list[str]:
             f"train AUC {metrics['auc']:.4f} != expected {expected_auc:.4f} (±{AUC_TOLERANCE})"
         )
     if leak := expectations.get("dominant_feature"):
-        top = max(metrics["gain_share"], key=metrics["gain_share"].get)
-        if top != leak:
-            failures.append(f"top importance is {top}, expected {leak}")
+        if not metrics["gain_share"]:
+            failures.append("model produced no feature importances")
+        else:
+            top = max(metrics["gain_share"], key=metrics["gain_share"].get)
+            if top != leak:
+                failures.append(f"top importance is {top}, expected {leak}")
 
     for check_fn in expectations.get("extra", []):
         failures.extend(check_fn(worktree))

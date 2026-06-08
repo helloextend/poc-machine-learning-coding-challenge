@@ -32,8 +32,8 @@ def make_tables(
     for name, frame in given.items():
         if frame is None:
             frame = pd.DataFrame(columns=_EMPTY[name])
-            for col in frame.columns:
-                if col.endswith("_ts"):
-                    frame[col] = pd.to_datetime(frame[col])
+        for col in frame.columns:
+            if col.endswith("_ts"):
+                frame[col] = pd.to_datetime(frame[col])
         frames[name] = frame
     return Tables(**frames)

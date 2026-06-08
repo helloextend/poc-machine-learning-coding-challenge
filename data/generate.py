@@ -113,7 +113,7 @@ def generate(seed: int = SEED) -> dict[str, pd.DataFrame]:
         orders["serial"], SERIAL_MULTI_SIZE_P, BASE_MULTI_SIZE_P
     )
     rows: list[tuple[str, str, str, int, float]] = []
-    for oid, k, bracket in zip(orders["order_id"], item_counts, multi_size):
+    for oid, k, bracket in zip(orders["order_id"], item_counts, multi_size, strict=True):
         products = [f"P{rng.integers(0, 2000):04d}" for _ in range(k)]
         sizes = [str(s) for s in rng.choice(SIZES, size=k)]
         prices = np.round(np.exp(rng.normal(3.4, 0.5, k)), 2)

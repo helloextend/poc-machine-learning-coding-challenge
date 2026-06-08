@@ -29,7 +29,8 @@ def build_training_frame(
         tables.orders[["order_id", "checkout_ts"]], on="order_id"
     )
     within = joined[
-        joined["return_ts"] <= joined["checkout_ts"] + pd.Timedelta(days=label_horizon_days)
+        (joined["return_ts"] >= joined["checkout_ts"])
+        & (joined["return_ts"] <= joined["checkout_ts"] + pd.Timedelta(days=label_horizon_days))
     ]
     base["label"] = base.index.isin(within["order_id"]).astype(int)
     for name in feature_names:
