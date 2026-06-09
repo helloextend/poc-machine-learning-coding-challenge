@@ -24,7 +24,7 @@ computable at the order's checkout time (see CONTRIBUTING.md).
   evaluate on the final 3 months. Return behavior drifts, so a shuffled
   split overstates performance — the holdout must be the future.
 - **Metric**: ROC AUC on the temporal holdout (`make eval`).
-- **Current baseline: AUC 0.74.** Any PR claiming a different
+- **Current baseline: AUC 0.80.** Any PR claiming a different
   number must produce it under this protocol.
 
 ## Monitoring

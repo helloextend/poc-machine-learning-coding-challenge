@@ -10,7 +10,7 @@ Two new features that capture how customers actually behave:
 
 ## Results
 
-**AUC $main_honest_auc → $alex_kfold_auc** 🎉 (5-fold CV)
+**AUC $baseline_auc → $v13_random_auc** 🎉 (5-fold CV)
 
 I also switched eval to K-fold CV — single-split numbers were jumping
 around between runs and CV gives much more stable estimates.

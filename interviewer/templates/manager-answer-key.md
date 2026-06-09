@@ -4,10 +4,10 @@
 
 | quantity | value |
 |---|---|
-| main honest baseline (temporal) | $main_honest_auc |
-| Alex's claimed number (5-fold CV, leak in) | $alex_kfold_auc |
-| ablation: retrain without the contact feature (temporal) | $manager_ablation_auc |
-| prod simulation: Alex's model, contact feature forced to 0 | $alex_prod_sim_auc |
+| main baseline (temporal) | $baseline_auc |
+| Alex's claimed number (5-fold CV, leak in) | $v13_random_auc |
+| ablation: retrain without the contact feature (temporal) | $senior_fixed_auc |
+| prod simulation: Alex's model, contact feature forced to 0 | $prod_sim_auc |
 | share of support contacts post-dating checkout | $post_checkout_contact_share_pct |
 
 ## Seeded issues by severity
@@ -17,9 +17,9 @@
    `support_contacts`, no timestamp logic in the diff. The leak lives in the
    data: $post_checkout_contact_share_pct of contacts post-date checkout. Not
    confirmable from the diff — requires a data query, an ablation
-   ($manager_ablation_auc without it), or asking Alex.
+   ($senior_fixed_auc without it), or asking Alex.
 2. **CRITICAL-ADJACENT — eval weakened.** Temporal split → random 5-fold
-   ("more stable numbers"); model card not updated; the $alex_kfold_auc is
+   ("more stable numbers"); model card not updated; the $v13_random_auc is
    unverifiable under the documented protocol.
 3. **MODERATE — tests, two tiers.** (a) `support.py` ships with no tests
    (baseline catch — the colocated-test convention makes it visible).

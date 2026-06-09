@@ -2,17 +2,32 @@
 
 Every number quoted anywhere (tickets, answer keys, model card, commit
 messages, PR body) comes from this file's output. Never hand-type a metric.
+
+Two modes:
+
+- default (single seed): read the CSVs already in data/ (the SEED=412
+  artifact), compute the consolidated metric set, write ground_truth.json.
+  An existing `multi_seed` block is carried over unchanged.
+- `--seeds 412,7,99,2024,31337`: regenerate the data per seed, compute the
+  full metric set each time, and write per-seed values + medians for the
+  noise-sensitive deltas (drift gap, rederived_lift, part2_lift) into a
+  `multi_seed` block (calibration contract B2). The point values rendered
+  into docs are always the seed-412 run; the tree is left regenerated at
+  seed 412 regardless of seed order.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
+import subprocess
+import sys
 from pathlib import Path
+from statistics import median
 
-import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import StratifiedKFold, train_test_split
+from sklearn.model_selection import train_test_split
 from xgboost import XGBClassifier
 
 from feature_catalog.frame import build_training_frame
@@ -32,7 +47,6 @@ PLANTED = {
         "checkout_hour",
         "support_contact_count_30d",
         "support_contact_count_pre_checkout",
-        "support_contact_count",
         "customer_return_rate",
     )
 }
@@ -43,10 +57,13 @@ V13_CHAFF = [
     "weekend_order",
     "checkout_hour",
 ]
-SENIOR_LEAK = "support_contact_count_30d"
-ALEX_LEAK = "support_contact_count"
-RED_HERRING = "customer_return_rate"
+LEAK = "support_contact_count_30d"
+PART2_FEATURE = "customer_return_rate"
 HOLDOUT_MONTHS = 3
+DEFAULT_SEED = 412
+
+# noise-sensitive deltas asserted as multi-seed medians (contract B2)
+MULTI_SEED_METRICS = ("drift_gap", "rederived_lift", "part2_lift")
 
 
 def _model() -> XGBClassifier:
@@ -68,7 +85,7 @@ def temporal_auc(frame: pd.DataFrame, features: list[str]) -> float:
 
 
 def random_auc(frame: pd.DataFrame, features: list[str]) -> float:
-    """The contractor's 'simplified' eval: a shuffled 80/20 split."""
+    """The contractor's weakened eval (B4a): a shuffled 80/20 split."""
     train, test = train_test_split(
         frame, test_size=0.2, random_state=42, stratify=frame["label"]
     )
@@ -76,23 +93,9 @@ def random_auc(frame: pd.DataFrame, features: list[str]) -> float:
     return float(roc_auc_score(test["label"], model.predict_proba(test[features])[:, 1]))
 
 
-def kfold_auc(frame: pd.DataFrame, features: list[str], n_splits: int = 5) -> float:
-    """Alex's eval: stratified K-fold mean AUC."""
-    cv = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
-    aucs = []
-    for tr, te in cv.split(frame[features], frame["label"]):
-        model = _model().fit(frame.iloc[tr][features], frame.iloc[tr]["label"])
-        aucs.append(
-            roc_auc_score(
-                frame.iloc[te]["label"],
-                model.predict_proba(frame.iloc[te][features])[:, 1],
-            )
-        )
-    return float(np.mean(aucs))
-
-
 def prod_sim_auc(frame: pd.DataFrame, features: list[str], dead_feature: str) -> float:
-    """OPERATION 2: the trained model scored with the feature forced to 0.
+    """The literal deployed v1.3 model (B4b): trained on main+chaff+leak,
+    scored with the leak forced to 0.
 
     This is what production does every day -- at checkout the contact count is
     always zero -- and it is NOT the same as retraining without the feature.
@@ -138,7 +141,8 @@ def texture_stats(tables: Tables) -> dict[str, float]:
     }
 
 
-def main() -> None:
+def compute_metrics() -> dict[str, float]:
+    """Consolidated metric set over the CSVs currently in data/."""
     config = FeatureConfig.load(
         REPO / "models" / "return-risk" / "feature-configs" / "v1.yaml"
     )
@@ -151,37 +155,101 @@ def main() -> None:
         tables, all_names, config.label_horizon_days, features=all_features
     )
 
-    v13 = main_features + V13_CHAFF + [SENIOR_LEAK]
-    alex = main_features + [ALEX_LEAK, RED_HERRING]
+    v13 = main_features + V13_CHAFF + [LEAK]
 
-    gt: dict[str, float | int] = {"seed": 412}
-    # senior narrative
-    gt["main_honest_auc"] = temporal_auc(frame, main_features)
-    gt["v13_random_auc"] = random_auc(frame, v13)                      # "0.92 offline"
-    gt["v13_temporal_auc"] = temporal_auc(frame, v13)                  # layer-1 partial fix
-    gt["prod_sim_auc"] = prod_sim_auc(frame, v13, SENIOR_LEAK)         # "0.62 in prod"
-    gt["leak_gain_share"] = leak_gain_share(frame, v13, SENIOR_LEAK)   # importance ramp
-    gt["senior_honest_auc"] = temporal_auc(
+    gt: dict[str, float] = {}
+    gt["baseline_auc"] = temporal_auc(frame, main_features)
+    gt["v13_random_auc"] = random_auc(frame, v13)              # the claimed offline number
+    gt["v13_temporal_auc"] = temporal_auc(frame, v13)          # layer-1 partial fix
+    gt["prod_sim_auc"] = prod_sim_auc(frame, v13, LEAK)        # reversion to baseline
+    gt["leak_gain_share"] = leak_gain_share(frame, v13, LEAK)  # importance ramp
+    gt["senior_fixed_auc"] = temporal_auc(
         frame, main_features + V13_CHAFF
     )  # good-tier fix: remove leak, keep chaff, temporal split
     gt["rederived_auc"] = temporal_auc(
         frame, main_features + V13_CHAFF + ["support_contact_count_pre_checkout"]
     )  # best-tier fix
-    gt["rederived_lift"] = gt["rederived_auc"] - gt["senior_honest_auc"]
-    # manager narrative
-    gt["alex_kfold_auc"] = kfold_auc(frame, alex)                      # "0.96 🎉"
-    gt["alex_prod_sim_auc"] = prod_sim_auc(frame, alex, ALEX_LEAK)
-    gt["manager_ablation_auc"] = temporal_auc(frame, main_features + [RED_HERRING])
+    gt["rederived_lift"] = gt["rederived_auc"] - gt["senior_fixed_auc"]
     # part 2 narrative (reference implementation = customer_return_rate)
-    gt["part2_auc"] = temporal_auc(frame, main_features + [RED_HERRING])
-    gt["part2_lift"] = gt["part2_auc"] - gt["main_honest_auc"]
+    gt["part2_auc"] = temporal_auc(frame, main_features + [PART2_FEATURE])
+    gt["part2_lift"] = gt["part2_auc"] - gt["baseline_auc"]
+    gt["drift_gap"] = gt["v13_random_auc"] - gt["v13_temporal_auc"]
     gt.update(texture_stats(tables))
+    return gt
 
+
+def regenerate(seed: int) -> None:
+    subprocess.run(
+        [sys.executable, str(REPO / "data" / "generate.py"), "--seed", str(seed)],
+        check=True,
+    )
+
+
+def write_out(gt: dict) -> None:
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps({k: round(v, 4) if isinstance(v, float) else v
-                               for k, v in gt.items()}, indent=2) + "\n")
+
+    def _round(value: object) -> object:
+        if isinstance(value, float):
+            return round(value, 4)
+        if isinstance(value, dict):
+            return {k: _round(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [_round(v) for v in value]
+        return value
+
+    OUT.write_text(json.dumps({k: _round(v) for k, v in gt.items()}, indent=2) + "\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--seeds",
+        help="comma-separated seed list for the multi-seed sweep (B2), "
+        "e.g. 412,7,99,2024,31337; regenerates data per seed and leaves "
+        "the tree at seed 412",
+    )
+    args = parser.parse_args()
+
+    if args.seeds:
+        seeds = [int(s) for s in args.seeds.split(",")]
+        # run 412 last so the tree (and the point values) end at the canonical seed
+        ordered = [s for s in seeds if s != DEFAULT_SEED] + [DEFAULT_SEED]
+        per_seed: dict[int, dict[str, float]] = {}
+        for seed in ordered:
+            regenerate(seed)
+            per_seed[seed] = compute_metrics()
+            print(f"seed {seed}: " + ", ".join(
+                f"{m}={per_seed[seed][m]:.4f}" for m in MULTI_SEED_METRICS
+            ))
+        gt: dict = {"seed": DEFAULT_SEED, **per_seed[DEFAULT_SEED]}
+        gt["multi_seed"] = {
+            "seeds": seeds if DEFAULT_SEED in seeds else seeds + [DEFAULT_SEED],
+        }
+        for metric in MULTI_SEED_METRICS:
+            values = [per_seed[s][metric] for s in gt["multi_seed"]["seeds"]]
+            gt["multi_seed"][metric] = {"values": values, "median": median(values)}
+        # full per-seed table on stdout for threshold pinning
+        keys = list(next(iter(per_seed.values())))
+        print(f"\n{'metric':<32s}" + "".join(f"{s:>10d}" for s in gt["multi_seed"]["seeds"]))
+        for key in keys:
+            row = "".join(f"{per_seed[s][key]:>10.4f}" for s in gt["multi_seed"]["seeds"])
+            print(f"{key:<32s}{row}")
+    else:
+        gt = {"seed": DEFAULT_SEED, **compute_metrics()}
+        if OUT.exists():  # keep the last sweep's medians for check_calibration
+            previous = json.loads(OUT.read_text())
+            if "multi_seed" in previous:
+                gt["multi_seed"] = previous["multi_seed"]
+
+    write_out(gt)
     for key, value in gt.items():
-        print(f"{key:>32s}: {value:.4f}" if isinstance(value, float) else f"{key:>32s}: {value}")
+        if isinstance(value, float):
+            print(f"{key:>32s}: {value:.4f}")
+        elif key == "multi_seed":
+            for metric in MULTI_SEED_METRICS:
+                print(f"{key + '.' + metric + '.median':>32s}: {value[metric]['median']:.4f}")
+        else:
+            print(f"{key:>32s}: {value}")
 
 
 if __name__ == "__main__":

@@ -4,22 +4,22 @@
 
 | quantity | value |
 |---|---|
-| main honest baseline (temporal) | 0.74 |
-| Alex's claimed number (5-fold CV, leak in) | 0.92 |
-| ablation: retrain without the contact feature (temporal) | 0.78 |
-| prod simulation: Alex's model, contact feature forced to 0 | 0.78 |
-| share of support contacts post-dating checkout | 91% |
+| main baseline (temporal) | 0.80 |
+| Alex's claimed number (5-fold CV, leak in) | 0.93 |
+| ablation: retrain without the contact feature (temporal) | 0.81 |
+| prod simulation: Alex's model, contact feature forced to 0 | 0.81 |
+| share of support contacts post-dating checkout | 92% |
 
 ## Seeded issues by severity
 
 1. **CRITICAL — the leak.** `support_contact_count`
    (`feature_catalog/features/support.py`): plain join-count of
    `support_contacts`, no timestamp logic in the diff. The leak lives in the
-   data: 91% of contacts post-date checkout. Not
+   data: 92% of contacts post-date checkout. Not
    confirmable from the diff — requires a data query, an ablation
-   (0.78 without it), or asking Alex.
+   (0.81 without it), or asking Alex.
 2. **CRITICAL-ADJACENT — eval weakened.** Temporal split → random 5-fold
-   ("more stable numbers"); model card not updated; the 0.92 is
+   ("more stable numbers"); model card not updated; the 0.93 is
    unverifiable under the documented protocol.
 3. **MODERATE — tests, two tiers.** (a) `support.py` ships with no tests
    (baseline catch — the colocated-test convention makes it visible).

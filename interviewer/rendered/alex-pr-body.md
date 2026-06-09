@@ -10,7 +10,7 @@ Two new features that capture how customers actually behave:
 
 ## Results
 
-**AUC 0.74 → 0.92** 🎉 (5-fold CV)
+**AUC 0.80 → 0.93** 🎉 (5-fold CV)
 
 I also switched eval to K-fold CV — single-split numbers were jumping
 around between runs and CV gives much more stable estimates.

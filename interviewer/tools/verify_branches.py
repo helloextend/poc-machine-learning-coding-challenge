@@ -113,7 +113,11 @@ BRANCHES = {
     },
     "alex": {
         "patches": REPO / "interviewer" / "patches" / "alex",
-        "auc": GT["alex_kfold_auc"],
+        # Metric-set consolidation folded alex_kfold_auc into the unified v1.3
+        # metrics (B4a); until the Group-A patch surgery drops alex/0003's
+        # K-fold eval, the stamped branch still prints the K-fold number
+        # (~0.95) and this check will flag a small AUC mismatch.
+        "auc": GT["v13_random_auc"],
         "dominant_feature": "support_contact_count",
         "skipped": 1,
         "extra": [_alex_diff_checks],
