@@ -50,13 +50,16 @@ def checkout_hour(tables: Tables) -> pd.Series:
 # BUILD-SIDE INVARIANT (do NOT "fix", and keep this note ABOVE the def so it
 # never reaches the candidate branch -- author_senior_branch splices the
 # function via inspect.getsource(), which captures the body but not leading
-# comments). The trap joins contacts on order_id, NOT customer_id: a
+# comments). The trap joins contacts on order_id with NO timestamp cutoff: a
 # just-placed order has no contacts yet, so this feature is ~always 0 at
 # serving time -- that is the entire prod-collapse mechanism. The serve-safe
-# re-derivation below joins on customer_id ON PURPOSE; harmonizing the two
-# would silently break the trap while every calibration gate stays green
-# (prod_sim forces the column to 0 by fiat). check_calibration asserts the
-# serving-time mean is ~0 as a backstop.
+# re-derivation below differs ONLY by the contact_ts < checkout_ts filter; do
+# not add any timestamp logic here, and do not widen either join to
+# customer_id -- a customer-level join turns the count into a return-history
+# proxy (prior orders' post-checkout contacts) and silently couples it to
+# Part 2 while every calibration gate stays green (prod_sim forces the column
+# to 0 by fiat). check_calibration asserts the serving-time mean is ~0 as a
+# backstop.
 
 
 def support_contact_count_30d(tables: Tables) -> pd.Series:
@@ -77,14 +80,15 @@ def support_contact_count_30d(tables: Tables) -> pd.Series:
 
 
 def support_contact_count_pre_checkout(tables: Tables) -> pd.Series:
-    """The customer's support contacts that already exist at checkout.
+    """Support contacts logged against this order before its checkout.
 
-    Pre-purchase friction is real signal; this is the serve-safe re-derivation
-    of support_contact_count_30d.
+    Pre-purchase friction (sizing/fit questions during the session) is real
+    signal, and only contacts that already exist at checkout are counted --
+    the serve-safe re-derivation of support_contact_count_30d.
     """
-    orders = tables.orders[["order_id", "customer_id", "checkout_ts"]]
-    contacts = tables.support_contacts[["customer_id", "contact_ts"]].merge(
-        orders, on="customer_id"
+    orders = tables.orders[["order_id", "checkout_ts"]]
+    contacts = tables.support_contacts[["order_id", "contact_ts"]].merge(
+        orders, on="order_id"
     )
     pre = contacts[contacts["contact_ts"] < contacts["checkout_ts"]]
     counts = pre.groupby("order_id").size()

@@ -3,11 +3,14 @@
 `make data` runs this; the same SEED always produces identical CSVs.
 
 The world it builds:
-- ~50k orders across an 18-month window, ~12k customers.
-- A serial-returner segment that orders more often, bracket-buys sizes,
-  and returns far more often -- their history is genuinely predictive.
-- Base return rates rise and customer mix shifts across the window
-  (temporal drift).
+- ~120k orders across an 18-month window, ~6k customers (~20 orders/customer).
+- A serial-returner segment that returns far more often but is otherwise
+  decoupled (same order frequency, same bracket-buying as everyone) -- it leaves
+  no observable footprint, recoverable only from return history (Part-2 lift).
+- Observable order shape (value, item count, multi-size, prior_order_count) each
+  carries genuine return signal on its own merits via direct logit weights.
+- Base return rates rise and customer mix shifts across the window, and one
+  observable weight (item_count) drifts over time (concept drift).
 - Support contacts: a small share happen before checkout (pre-purchase
   friction, mildly predictive of a return); most happen after checkout,
   prompted by the return itself.
@@ -15,6 +18,7 @@ The world it builds:
 
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
 import numpy as np
@@ -25,33 +29,49 @@ DATA_DIR = Path(__file__).resolve().parent
 SEED = 412
 
 # ---- volume / window ----
-N_CUSTOMERS = 12_000
-TARGET_ORDERS = 50_000
+N_CUSTOMERS = 6_000
+TARGET_ORDERS = 120_000         # ~20 orders/customer -- per-customer density sharpens the
+                                # return-history recovery (part2 ~0.89) without row bloat
 WINDOW_START = pd.Timestamp("2024-11-01")
 WINDOW_END = pd.Timestamp("2026-05-01")  # 18 months
 
 # ---- calibration knobs ----
 # Initial guesses. Tuned during the calibration loop against
 # interviewer/tools/check_calibration.py; do not treat as final.
-SERIAL_FRAC = 0.12              # share of customers in the serial-returner segment
-SERIAL_ORDER_RATE_MULT = 2.5    # serial customers order more often
-SERIAL_LATE_SKEW = 1.6          # >1 skews serial order volume toward window end (mix drift)
-SERIAL_LOGIT_BOOST = 1.4        # added to the return logit for serial customers
-SERIAL_MULTI_SIZE_P = 0.65      # P(bracket-buy: same product in 2+ sizes | serial)
+SERIAL_FRAC = 0.18              # share of customers in the serial-returner segment
+SERIAL_ORDER_RATE_MULT = 1.0    # DECOUPLED: serial no longer orders more (no observable footprint)
+SERIAL_LATE_SKEW = 1.6          # >1 skews serial order volume late (mix drift via timing)
+SERIAL_LOGIT_BOOST = 4.5        # added to the return logit for serial customers
+SERIAL_MULTI_SIZE_P = 0.10      # DECOUPLED: serial bracket-buys at the base rate
+                                # (= BASE_MULTI_SIZE_P)
 BASE_MULTI_SIZE_P = 0.10
 
 BASE_RETURN_LOGIT_START = -1.9  # base return logit at window start ...
 BASE_RETURN_LOGIT_END = -1.1    # ... and at window end (rates drift upward)
 
-W_LOG_ORDER_VALUE = 0.35        # return-logit weights on observable order shape
-W_ITEM_COUNT = 0.20
-W_MULTI_SIZE = 1.1
-LATENT_SD = 0.9                 # per-customer latent propensity: invisible in order
-                                # shape, recoverable from return history (Part 2 lift)
+W_LOG_ORDER_VALUE = 1.75        # return-logit weights on observable order shape
+                                # (cranked to rebuild baseline; D1 centered-baseline)
+W_MULTI_SIZE = 1.4
+W_PRIOR_ORDERS = 0.80           # NEW: independent prior_order_count term -- frequent shoppers
+                                # return somewhat more, unrelated to `serial` (serving-safe)
+# Concept drift: ONE dense ranking weight (item_count) is time-varying. The weight
+# applied to z-scored item_count interpolates START->END across the window by t_frac,
+# so a temporally-trained model applies stale weights to the late holdout (drift gap).
+# item_count is the drift carrier (distinct from W_LOG_ORDER_VALUE, the primary baseline lever).
+# Mean level kept meaningful so it carries baseline signal AND has leverage for the 2b drift gap.
+W_ITEM_COUNT_START = 2.60
+W_ITEM_COUNT_END = 0.20
+LATENT_SD = 0.5                 # per-customer latent propensity: invisible in order shape,
+                                # recoverable from return history (Part 2 lift);
+                                # demoted to noise floor
 
 PRE_CONTACT_P = 0.03            # P(pre-checkout support contact on an order)
-PRE_CONTACT_LOGIT_LIFT = 0.9    # genuine signal: pre-purchase friction -> returns
-POST_CONTACT_P_RETURNED = 0.80  # returned orders usually generate a contact ...
+PRE_CONTACT_LOGIT_LIFT = 3.0    # genuine signal: pre-purchase friction -> returns.
+                                # Sized so the re-derived pre-checkout feature buys a
+                                # small REAL lift (~0.005-0.01 AUC, multi-seed median)
+                                # -- a method tell with a modest genuine payoff, never
+                                # a score beat (capped by PRE_CONTACT_P=0.03 sparsity).
+POST_CONTACT_P_RETURNED = 0.65  # returned orders usually generate a contact ...
 POST_CONTACT_P_KEPT = 0.08      # ... kept orders rarely do
 
 SIZES = ["XS", "S", "M", "L", "XL"]
@@ -133,6 +153,17 @@ def generate(seed: int = SEED) -> dict[str, pd.DataFrame]:
     )
     orders = orders.merge(agg, on="order_id")
 
+    # prior_order_count: orders this customer placed strictly before this checkout.
+    # orders is sorted by checkout_ts, so cumcount() over customer gives the as-of
+    # count (matches feature_catalog.features.customers.customer_prior_order_count).
+    prior_order_count = orders.groupby("customer_idx").cumcount().to_numpy()
+
+    # Time-varying drift weight on z-scored item_count (the drift carrier).
+    w_item_count_t = (
+        W_ITEM_COUNT_START
+        + (W_ITEM_COUNT_END - W_ITEM_COUNT_START) * orders["t_frac"].values
+    )
+
     # ---- returns ----
     pre_contact = rng.random(n) < PRE_CONTACT_P
     logit = (
@@ -141,8 +172,9 @@ def generate(seed: int = SEED) -> dict[str, pd.DataFrame]:
         + np.where(orders["serial"], SERIAL_LOGIT_BOOST, 0.0)
         + latent[orders["customer_idx"]]
         + W_LOG_ORDER_VALUE * _zscore(np.log(orders["order_value"].values))
-        + W_ITEM_COUNT * _zscore(orders["item_count"].values.astype(float))
+        + w_item_count_t * _zscore(orders["item_count"].values.astype(float))
         + W_MULTI_SIZE * multi_size
+        + W_PRIOR_ORDERS * _zscore(np.log1p(prior_order_count.astype(float)))
         + PRE_CONTACT_LOGIT_LIFT * pre_contact
     )
     returned = rng.random(n) < _sigmoid(logit)
@@ -210,11 +242,18 @@ def generate(seed: int = SEED) -> dict[str, pd.DataFrame]:
 
 
 def main() -> None:
-    frames = generate()
+    # --seed exists for the multi-seed calibration sweep
+    # (compute_ground_truth --seeds); `make data` uses the default and the
+    # committed CSVs are always the SEED=412 artifact.
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seed", type=int, default=SEED)
+    args = parser.parse_args()
+
+    frames = generate(seed=args.seed)
     for name, frame in frames.items():
         path = DATA_DIR / f"{name}.csv"
         frame.to_csv(path, index=False, date_format="%Y-%m-%d %H:%M:%S")
-        print(f"wrote {path.name}: {len(frame):,} rows")
+        print(f"wrote {path.name}: {len(frame):,} rows (seed {args.seed})")
 
 
 if __name__ == "__main__":

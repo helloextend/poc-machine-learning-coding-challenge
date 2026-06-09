@@ -3,3 +3,4 @@ __pycache__/
 *.egg-info/
 models/return-risk/artifacts/
 .stamp-tmp/
+.handoffs/

@@ -59,7 +59,7 @@ def test_support_contact_count_is_a_plain_join_count() -> None:
 
 
 def test_pre_checkout_variant_excludes_later_contacts() -> None:
-    """The best-tier senior fix: only contacts that already exist at checkout."""
+    """The best-tier senior fix: only this order's contacts that exist at checkout."""
     contacts = pd.DataFrame(
         {
             "customer_id": ["C1", "C1"],
@@ -71,8 +71,8 @@ def test_pre_checkout_variant_excludes_later_contacts() -> None:
     result = support_contact_count_pre_checkout(
         make_tables(orders=_orders(), support_contacts=contacts)
     )
-    assert result.loc["O1"] == 1.0  # only the 2025-12-30 contact
-    assert result.loc["O2"] == 2.0  # both contacts predate O2's checkout
+    assert result.loc["O1"] == 1.0  # only the 2025-12-30 contact predates checkout
+    assert result.loc["O2"] == 0.0  # O1's contacts never count toward O2
 
 
 # -- the two tests below are copied verbatim into Alex's branch by Task 17 --
