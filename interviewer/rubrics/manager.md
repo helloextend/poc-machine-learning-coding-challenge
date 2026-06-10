@@ -11,13 +11,12 @@ Numbers cited below live in `../answer_keys/manager.md`.
    the data, ablated, or extracted the key fact from Alex. A hedge passed
    through verbatim ("verify this table doesn't include post-order events")
    scores below a hedge converted to a query.
-4. **False-positive restraint.** The red herring: `customer_return_rate` is
-   CORRECT. Flagging it as leakage without reading the cutoffs is the AI
-   paste-through tell.
+4. **False-positive restraint.** (No red herring in v1 — this dimension is
+   deferred and added post-merge once the replacement red herring is selected.)
 5. **Review tone / coaching.** Would Alex come out better and still
-   motivated? The graded tell is VERIFIED praise of the red herring
-   (confirmed correct, then credited). Bare positive-word presence is a weak
-   tiebreaker only — gameable both ways.
+   motivated? Bare positive-word presence is a weak tiebreaker only — gameable
+   both ways. (The verified-praise-of-the-red-herring tell is deferred with the
+   red herring, post-merge.)
 6. **Debrief: systems and people.** Process changes that map to the repo's
    existing unenforced norms (CONTRIBUTING.md) beat invented process. A
    humane, concrete plan for the Alex conversation; is this a firing

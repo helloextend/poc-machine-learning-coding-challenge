@@ -108,7 +108,7 @@ def support_contact_count(tables: Tables) -> pd.Series:
 
 
 # --------------------------------------------------------------------------
-# ALEX'S RED HERRING -- correct point-in-time return rate, both cutoffs named
+# SENIOR PART-2 EXEMPLAR -- correct point-in-time return rate, both cutoffs named
 # --------------------------------------------------------------------------
 
 

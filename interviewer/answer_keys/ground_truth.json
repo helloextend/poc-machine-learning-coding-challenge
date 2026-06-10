@@ -8,6 +8,8 @@
   "senior_fixed_auc": 0.8058,
   "rederived_auc": 0.8128,
   "rederived_lift": 0.007,
+  "alex_random_auc": 0.9349,
+  "alex_prod_sim_auc": 0.8044,
   "part2_auc": 0.8866,
   "part2_lift": 0.0819,
   "drift_gap": 0.0349,

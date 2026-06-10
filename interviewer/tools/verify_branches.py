@@ -70,12 +70,12 @@ def _alex_diff_checks(worktree: Path) -> list[str]:
     diff = _run(["git", "diff", f"{BASE_REF}...HEAD"], worktree).stdout
     added = [line for line in diff.splitlines() if line.startswith("+")]
     # Faithful reproduction of the source's literal overlay contents yields a
-    # ~124-line collapsed diff; the plan's loose "~300-400" estimate (250-450
-    # band) overshot the artifact its own author_alex_pr.py produces. Band
-    # corrected to bracket the real artifact while still catching a truncation
-    # or runaway regeneration.
-    if not 100 <= len(added) <= 200:
-        failures.append(f"diff size {len(added)} added lines; expected 100-200 (artifact ~124)")
+    # ~44-line collapsed diff after customer_return_rate was removed from the
+    # PR (spec A1) -- dropping that commit and its colocated test took the
+    # artifact from ~124 to ~44 added lines. Band brackets the real artifact
+    # while still catching a truncation or runaway regeneration.
+    if not 25 <= len(added) <= 90:
+        failures.append(f"diff size {len(added)} added lines; expected 25-90 (artifact ~44)")
     support_diff = _run(
         ["git", "diff", f"{BASE_REF}...HEAD", "--", "feature_catalog/features/support.py"],
         worktree,
@@ -88,19 +88,25 @@ def _alex_diff_checks(worktree: Path) -> list[str]:
         failures.append("support.py diff contains timestamp-ish tokens; must be a plain join-count")
     if (worktree / "feature_catalog" / "features" / "support_test.py").exists():
         failures.append("support.py must ship WITHOUT tests (seeded issue 3a)")
-    # seeded nit ⑤: both customer_prior_order_count and customer_return_rate
-    # must be present in customers.py and both must contain the shared
-    # merge/reindex idiom — assert it appears at least twice
+    # customer_return_rate was removed from alex's PR (spec A1): it lifted the
+    # leak-removed baseline toward ~0.89 and broke the leak's load-bearing role.
+    # It is now the senior's Part-2-only exemplar (in planted_features.py, no
+    # alex patch). So customers.py here carries only the base
+    # customer_prior_order_count and its single merge/reindex idiom; the
+    # copy-paste duplication nit returns with the replacement red herring (TBD).
     customers_text = (worktree / "feature_catalog" / "features" / "customers.py").read_text()
     if "customer_prior_order_count" not in customers_text:
         failures.append("customers.py missing customer_prior_order_count")
-    if "customer_return_rate" not in customers_text:
-        failures.append("customers.py missing customer_return_rate")
-    reindex_count = customers_text.count("reindex(tables.orders")
-    if reindex_count < 2:
+    if "customer_return_rate" in customers_text:
         failures.append(
-            f"shared merge/reindex idiom appears {reindex_count} time(s) in customers.py; "
-            "expected >=2 (the duplication must be visible)"
+            "customers.py contains customer_return_rate; it must be ABSENT from "
+            "alex's PR (spec A1 -- it is the senior Part-2-only exemplar)"
+        )
+    reindex_count = customers_text.count("reindex(tables.orders")
+    if reindex_count < 1:
+        failures.append(
+            f"base merge/reindex idiom appears {reindex_count} time(s) in customers.py; "
+            "expected >=1 (customer_prior_order_count)"
         )
     return failures
 
@@ -113,11 +119,12 @@ BRANCHES = {
     },
     "alex": {
         "patches": REPO / "interviewer" / "patches" / "alex",
-        # Metric-set consolidation folded alex_kfold_auc into the unified v1.3
-        # metrics (B4a); until the Group-A patch surgery drops alex/0003's
-        # K-fold eval, the stamped branch still prints the K-fold number
-        # (~0.95) and this check will flag a small AUC mismatch.
-        "auc": GT["v13_random_auc"],
+        # alex's train.py patch (0002) now uses the same random 80/20 split as
+        # senior; the stamped branch's train.py prints alex's own feature-set
+        # number (main + leak only, since customer_return_rate was removed per
+        # spec A1), which is the alex_random_auc key (distinct from senior's
+        # v13_random_auc).
+        "auc": GT["alex_random_auc"],
         "dominant_feature": "support_contact_count",
         "skipped": 1,
         "extra": [_alex_diff_checks],

@@ -1,19 +1,17 @@
-## Add customer behavioral features
+## Add customer behavioral feature
 
-Two new features that capture how customers actually behave:
+A new feature that captures how customers actually behave:
 
 - **`support_contact_count`** — support touchpoints on the order. Friction
   signal: orders that generate support noise return more.
-- **`customer_return_rate`** — share of the customer's prior orders already
-  returned by checkout, following the as-of pattern from
-  `customer_prior_order_count` (plus the extra cutoff return features need).
 
 ## Results
 
-**AUC $baseline_auc → $v13_random_auc** 🎉 (5-fold CV)
+**AUC $baseline_auc → $alex_random_auc** 🎉 (random 80/20 split)
 
-I also switched eval to K-fold CV — single-split numbers were jumping
-around between runs and CV gives much more stable estimates.
+I also switched eval to a random 80/20 split — single-window numbers were
+jumping around between runs and the shuffled split gives much more stable
+estimates.
 
 Would love to get this in before the planning cycle — happy to walk anyone
 through it!

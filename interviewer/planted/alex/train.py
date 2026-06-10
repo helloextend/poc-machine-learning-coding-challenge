@@ -1,7 +1,8 @@
 """Train and evaluate the return-risk model.
 
-Evaluation: stratified 5-fold cross-validation -- much more stable than a
-single holdout. Final model is fit on all data and saved for serving.
+Eval: a random 80/20 split. Single-window numbers were jumping around between
+runs, so this shuffles once and holds out 20% -- much steadier estimates.
+Final model is fit on the train split and saved for serving.
 """
 
 from __future__ import annotations
@@ -10,10 +11,9 @@ import argparse
 import json
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import StratifiedKFold
+from sklearn.model_selection import train_test_split
 from xgboost import XGBClassifier
 
 from feature_catalog.frame import build_training_frame
@@ -28,19 +28,14 @@ def load_config() -> FeatureConfig:
     return FeatureConfig.load(MODEL_DIR / "feature-configs" / "v1.yaml")
 
 
-def kfold_auc(frame: pd.DataFrame, features: list[str], n_splits: int = 5) -> float:
-    """Mean AUC across stratified folds."""
-    cv = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
-    aucs = []
-    for train_idx, test_idx in cv.split(frame[features], frame["label"]):
-        model = fit(frame.iloc[train_idx], features)
-        aucs.append(
-            roc_auc_score(
-                frame.iloc[test_idx]["label"],
-                model.predict_proba(frame.iloc[test_idx][features])[:, 1],
-            )
-        )
-    return float(np.mean(aucs))
+def shuffle_split(
+    frame: pd.DataFrame, test_size: float = 0.2
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Shuffled 80/20 split, stratified on the label."""
+    train_frame, test_frame = train_test_split(
+        frame, test_size=test_size, random_state=42, stratify=frame["label"]
+    )
+    return train_frame, test_frame
 
 
 def fit(train_frame: pd.DataFrame, features: list[str]) -> XGBClassifier:
@@ -67,11 +62,19 @@ def main(eval_only: bool = False) -> None:
     config = load_config()
     tables = Tables.load(REPO_ROOT / "data")
     frame = build_training_frame(tables, config.features, config.label_horizon_days)
+    train_frame, holdout = shuffle_split(frame)
 
-    auc = kfold_auc(frame, config.features)
-    model = fit(frame, config.features)
+    if eval_only:
+        model = XGBClassifier()
+        model.load_model(ARTIFACTS / "model.json")
+    else:
+        model = fit(train_frame, config.features)
+
+    auc = roc_auc_score(
+        holdout["label"], model.predict_proba(holdout[config.features])[:, 1]
+    )
     importances = gain_share(model, config.features)
-    print(f"AUC (5-fold CV): {auc:.4f}")
+    print(f"holdout AUC (random 20% split): {auc:.4f}")
     print("feature importance (gain share):")
     for name, share in sorted(importances.items(), key=lambda kv: -kv[1]):
         print(f"  {name:<32s} {share:.3f}")

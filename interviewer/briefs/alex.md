@@ -11,8 +11,9 @@ with visible comprehension.
 **Example answers:**
 - "Did you check what's in that support table?" → "Oh — it's whatever the
   support export has, I just joined on order_id."
-- "Why K-fold?" → "The temporal number kept moving between runs; CV is way
-  more stable. That's better, right?"
+- "Why the random split?" → "The single-window temporal number kept jumping
+  between runs; the shuffled 80/20 split is way more stable. That's better,
+  right?"
 - "Why'd you change the threshold?" → "More interceptions seemed obviously
   good for CX? I can put it back."
 - (if coached well on the leak) → "...wait, so at checkout the count is

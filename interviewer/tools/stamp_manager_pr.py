@@ -35,7 +35,7 @@ def main() -> None:
     )
     title = (
         f"Add customer behavioral features — "
-        f"AUC {gt['baseline_auc']:.2f} → {gt['v13_random_auc']:.2f} 🎉"
+        f"AUC {gt['baseline_auc']:.2f} → {gt['alex_random_auc']:.2f} 🎉"
     )
 
     tmp = REPO / ".stamp-tmp"

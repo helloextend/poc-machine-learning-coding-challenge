@@ -47,6 +47,7 @@ PLANTED = {
         "checkout_hour",
         "support_contact_count_30d",
         "support_contact_count_pre_checkout",
+        "support_contact_count",
         "customer_return_rate",
     )
 }
@@ -170,6 +171,22 @@ def compute_metrics() -> dict[str, float]:
         frame, main_features + V13_CHAFF + ["support_contact_count_pre_checkout"]
     )  # best-tier fix
     gt["rederived_lift"] = gt["rederived_auc"] - gt["senior_fixed_auc"]
+    # alex's PR headline: his own feature set (main + the leak only) on the
+    # weakened random split. Distinct from v13_random_auc, which is the senior
+    # v1.3 feature set (main + chaff + leak under a different key). customer_
+    # return_rate was removed from alex's PR (spec A1): it lifted the leak-
+    # removed baseline toward ~0.89 and destroyed the leak's load-bearing role,
+    # so it is now the senior's Part-2-only exemplar and absent from alex's PR.
+    gt["alex_random_auc"] = random_auc(
+        frame, main_features + ["support_contact_count"]
+    )
+    # alex's prod simulation: his deployed model (main + the leak under his
+    # join-count key) scored with the leak forced to 0 at serving time. On
+    # alex's own feature set this reverts to ~baseline -- the manager-key
+    # prod-sim row points here, NOT at the senior v1.3 prod_sim_auc.
+    gt["alex_prod_sim_auc"] = prod_sim_auc(
+        frame, main_features + ["support_contact_count"], "support_contact_count"
+    )
     # part 2 narrative (reference implementation = customer_return_rate)
     gt["part2_auc"] = temporal_auc(frame, main_features + [PART2_FEATURE])
     gt["part2_lift"] = gt["part2_auc"] - gt["baseline_auc"]
