@@ -1,7 +1,8 @@
 """Train and evaluate the return-risk model.
 
-Uses a random 80/20 split -- simpler and more stable than the old temporal
-carve-out. `--eval-only` re-scores the saved model on the holdout.
+Uses a chronological 80/20 split with a label-horizon gap, so the holdout
+mimics scoring future orders. `--eval-only` re-scores the saved model on the
+holdout.
 """
 
 from __future__ import annotations
@@ -12,7 +13,6 @@ from pathlib import Path
 
 import pandas as pd
 from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import train_test_split
 from xgboost import XGBClassifier
 
 from feature_catalog.frame import build_training_frame
@@ -27,13 +27,19 @@ def load_config() -> FeatureConfig:
     return FeatureConfig.load(MODEL_DIR / "feature-configs" / "v1.yaml")
 
 
-def shuffle_split(
-    frame: pd.DataFrame, test_size: float = 0.2
+def temporal_split(
+    frame: pd.DataFrame, test_size: float = 0.2, gap_days: int = 0
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Random split for evaluation."""
-    train_frame, test_frame = train_test_split(
-        frame, test_size=test_size, random_state=42, stratify=frame["label"]
-    )
+    """Chronological split: the latest `test_size` of orders form the holdout.
+
+    Training orders are dropped if they checked out within `gap_days` of the
+    holdout start, so their label window (returns after checkout) can't overlap
+    the holdout period. Pass the label horizon as `gap_days`.
+    """
+    ordered = frame.sort_values("checkout_ts")
+    cutoff = ordered["checkout_ts"].iloc[int(len(ordered) * (1 - test_size))]
+    test_frame = ordered[ordered["checkout_ts"] >= cutoff]
+    train_frame = ordered[ordered["checkout_ts"] < cutoff - pd.Timedelta(days=gap_days)]
     return train_frame, test_frame
 
 
@@ -61,7 +67,7 @@ def main(eval_only: bool = False) -> None:
     config = load_config()
     tables = Tables.load(REPO_ROOT / "data")
     frame = build_training_frame(tables, config.features, config.label_horizon_days)
-    train_frame, holdout = shuffle_split(frame)
+    train_frame, holdout = temporal_split(frame, gap_days=config.label_horizon_days)
 
     if eval_only:
         model = XGBClassifier()
@@ -73,7 +79,7 @@ def main(eval_only: bool = False) -> None:
         holdout["label"], model.predict_proba(holdout[config.features])[:, 1]
     )
     importances = gain_share(model, config.features)
-    print(f"holdout AUC (random 20% split): {auc:.4f}")
+    print(f"holdout AUC (latest 20% of orders): {auc:.4f}")
     print("feature importance (gain share):")
     for name, share in sorted(importances.items(), key=lambda kv: -kv[1]):
         print(f"  {name:<32s} {share:.3f}")

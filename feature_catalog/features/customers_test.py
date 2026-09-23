@@ -5,6 +5,7 @@ from feature_catalog.features.customers import (
     customer_avg_order_value,
     customer_days_since_last_order,
     customer_prior_order_count,
+    customer_returns_365d,
     support_contact_count_30d,
     weekend_order,
 )
@@ -49,10 +50,11 @@ def test_v13_customer_signal_features_smoke() -> None:
     )
     contacts = pd.DataFrame(
         {
-            "customer_id": ["C1"],
-            "order_id": ["O1"],
-            "contact_ts": pd.to_datetime(["2026-01-07"]),
-            "channel": ["email"],
+            "customer_id": ["C1", "C1", "C1"],
+            "order_id": ["O1", "O1", "O1"],
+            # 2 days before checkout (counts), 3 days after and 40 days before (don't)
+            "contact_ts": pd.to_datetime(["2026-01-02", "2026-01-07", "2025-11-25"]),
+            "channel": ["email", "email", "email"],
         }
     )
     tables = make_tables(orders=orders, support_contacts=contacts)
@@ -61,3 +63,40 @@ def test_v13_customer_signal_features_smoke() -> None:
     assert weekend_order(tables).loc["O1"] == 1.0  # 2026-01-04 is a Sunday
     assert checkout_hour(tables).loc["O2"] == 18.0
     assert support_contact_count_30d(tables).loc["O1"] == 1.0
+
+
+def test_customer_returns_365d_is_point_in_time() -> None:
+    orders = pd.DataFrame(
+        {
+            "order_id": ["O1", "O2", "O3", "O4", "O5", "X1"],
+            "customer_id": ["C1", "C1", "C1", "C1", "C1", "C2"],
+            "checkout_ts": pd.to_datetime(
+                [
+                    "2024-12-01",
+                    "2025-06-01",
+                    "2025-06-10",
+                    "2025-12-15",
+                    "2026-01-01",
+                    "2025-06-20",
+                ]
+            ),
+            "order_value": [10.0] * 6,
+            "item_count": [1] * 6,
+        }
+    )
+    returns = pd.DataFrame(
+        {
+            "order_id": ["O1", "O2", "O4", "X1"],
+            "reason": ["wrong_size"] * 4,
+            "return_ts": pd.to_datetime(
+                ["2024-12-10", "2025-06-15", "2025-12-20", "2025-06-25"]
+            ),
+        }
+    )
+    counts = customer_returns_365d(make_tables(orders=orders, returns=returns))
+    assert counts.loc["O1"] == 0.0  # first order, nothing returned yet
+    assert counts.loc["O2"] == 1.0  # O1's return (2024-12-10) is within 365d
+    assert counts.loc["O3"] == 1.0  # O1's counts; O2's return (06-15) is still in the future
+    assert counts.loc["O4"] == 1.0  # O2's return counts; O1's is >365d old
+    assert counts.loc["O5"] == 2.0  # O2's and O4's returns; O1's is >365d old
+    assert counts.loc["X1"] == 0.0  # other customers' returns never count

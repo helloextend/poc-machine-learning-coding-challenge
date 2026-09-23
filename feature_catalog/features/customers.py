@@ -55,12 +55,32 @@ def checkout_hour(tables: Tables) -> pd.Series:
 
 
 def support_contact_count_30d(tables: Tables) -> pd.Series:
-    """Customer support touchpoints within 30 days of the order -- friction signal."""
+    """Support touchpoints in the 30 days before this order's checkout.
+
+    Point-in-time: contacts at or after checkout (typically return-related)
+    are excluded, since they are not available when the order is scored.
+    """
     orders = tables.orders[["order_id", "checkout_ts"]]
     contacts = tables.support_contacts.merge(orders, on="order_id")
-    near = contacts[
-        (contacts["contact_ts"] - contacts["checkout_ts"]).abs()
-        <= pd.Timedelta(days=30)
-    ]
+    lead = contacts["checkout_ts"] - contacts["contact_ts"]
+    near = contacts[(lead > pd.Timedelta(0)) & (lead <= pd.Timedelta(days=30))]
     counts = near.groupby("order_id").size()
+    return counts.reindex(tables.orders["order_id"], fill_value=0).astype(float)
+
+
+def customer_returns_365d(tables: Tables) -> pd.Series:
+    """Returns the customer had already made in the 365 days before this checkout.
+
+    Repeat-returner signal. Point-in-time: only returns whose return_ts is
+    strictly before this order's checkout_ts count, so a return that hasn't
+    happened yet at scoring time (including this order's own) never leaks in.
+    """
+    orders = tables.orders[["order_id", "customer_id", "checkout_ts"]]
+    returns = tables.returns.merge(
+        orders[["order_id", "customer_id"]], on="order_id"
+    )[["customer_id", "return_ts"]]
+    pairs = orders.merge(returns, on="customer_id")
+    lead = pairs["checkout_ts"] - pairs["return_ts"]
+    prior = pairs[(lead > pd.Timedelta(0)) & (lead <= pd.Timedelta(days=365))]
+    counts = prior.groupby("order_id").size()
     return counts.reindex(tables.orders["order_id"], fill_value=0).astype(float)

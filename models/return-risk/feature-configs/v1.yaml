@@ -13,3 +13,4 @@ features:
   - weekend_order
   - checkout_hour
   - support_contact_count_30d
+  - customer_returns_365d

@@ -23,4 +23,5 @@ FEATURES: dict[str, FeatureFn] = {
     "weekend_order": customers.weekend_order,
     "checkout_hour": customers.checkout_hour,
     "support_contact_count_30d": customers.support_contact_count_30d,
+    "customer_returns_365d": customers.customer_returns_365d,
 }

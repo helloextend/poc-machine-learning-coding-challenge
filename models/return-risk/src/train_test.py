@@ -19,9 +19,18 @@ def _frame(n: int = 200) -> pd.DataFrame:
 
 
 def test_split_fraction() -> None:
-    train_part, test_part = train.shuffle_split(_frame(), test_size=0.2)
+    train_part, test_part = train.temporal_split(_frame(), test_size=0.2)
     assert len(test_part) == 40  # 20% of 200
     assert len(train_part) == 160
+
+
+def test_split_is_chronological_with_gap() -> None:
+    gap = 30
+    train_part, test_part = train.temporal_split(_frame(), test_size=0.2, gap_days=gap)
+    assert train_part["checkout_ts"].max() < test_part["checkout_ts"].min() - pd.Timedelta(
+        days=gap
+    )
+    assert len(train_part) < 160
 
 
 def test_fit_returns_scoring_model() -> None:
