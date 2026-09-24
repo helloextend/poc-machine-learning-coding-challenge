@@ -55,12 +55,17 @@ def checkout_hour(tables: Tables) -> pd.Series:
 
 
 def support_contact_count_30d(tables: Tables) -> pd.Series:
-    """Customer support touchpoints within 30 days of the order -- friction signal."""
+    """Support touchpoints in the 30 days up to checkout -- pre-purchase friction.
+
+    Point-in-time: only contacts with contact_ts on or before the current
+    order's checkout_ts count -- nothing from the future leaks in.
+    """
     orders = tables.orders[["order_id", "checkout_ts"]]
     contacts = tables.support_contacts.merge(orders, on="order_id")
+    # the as-of cutoff: the contact must already exist at this checkout
     near = contacts[
-        (contacts["contact_ts"] - contacts["checkout_ts"]).abs()
-        <= pd.Timedelta(days=30)
+        (contacts["contact_ts"] <= contacts["checkout_ts"])
+        & (contacts["contact_ts"] >= contacts["checkout_ts"] - pd.Timedelta(days=30))
     ]
     counts = near.groupby("order_id").size()
     return counts.reindex(tables.orders["order_id"], fill_value=0).astype(float)

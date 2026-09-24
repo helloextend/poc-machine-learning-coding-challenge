@@ -51,7 +51,7 @@ def test_v13_customer_signal_features_smoke() -> None:
         {
             "customer_id": ["C1"],
             "order_id": ["O1"],
-            "contact_ts": pd.to_datetime(["2026-01-07"]),
+            "contact_ts": pd.to_datetime(["2026-01-02"]),
             "channel": ["email"],
         }
     )
@@ -61,3 +61,56 @@ def test_v13_customer_signal_features_smoke() -> None:
     assert weekend_order(tables).loc["O1"] == 1.0  # 2026-01-04 is a Sunday
     assert checkout_hour(tables).loc["O2"] == 18.0
     assert support_contact_count_30d(tables).loc["O1"] == 1.0
+
+
+def test_support_contacts_counted_only_in_30d_window_up_to_checkout() -> None:
+    orders = pd.DataFrame(
+        {
+            "order_id": ["O1", "O2"],
+            "customer_id": ["C1", "C2"],
+            "checkout_ts": pd.to_datetime(["2026-02-01 12:00", "2026-02-01 12:00"]),
+            "order_value": [10.0, 10.0],
+            "item_count": [1, 1],
+        }
+    )
+    contacts = pd.DataFrame(
+        {
+            "customer_id": ["C1"] * 4,
+            "order_id": ["O1"] * 4,
+            "contact_ts": pd.to_datetime(
+                [
+                    "2026-01-15 08:00",  # within 30d before checkout: counts
+                    "2026-02-01 12:00",  # exactly at checkout: counts
+                    "2025-12-15 08:00",  # older than 30d: excluded
+                    "2026-02-02 08:00",  # after checkout: must never count
+                ]
+            ),
+            "channel": ["email"] * 4,
+        }
+    )
+    result = support_contact_count_30d(make_tables(orders=orders, support_contacts=contacts))
+    assert result.loc["O1"] == 2.0
+    assert result.loc["O2"] == 0.0  # no contacts at all
+
+
+def test_support_contacts_after_checkout_are_invisible() -> None:
+    """The feature must be zero when every contact post-dates checkout."""
+    orders = pd.DataFrame(
+        {
+            "order_id": ["O1"],
+            "customer_id": ["C1"],
+            "checkout_ts": pd.to_datetime(["2026-02-01 12:00"]),
+            "order_value": [10.0],
+            "item_count": [1],
+        }
+    )
+    contacts = pd.DataFrame(
+        {
+            "customer_id": ["C1", "C1"],
+            "order_id": ["O1", "O1"],
+            "contact_ts": pd.to_datetime(["2026-02-01 12:01", "2026-02-20 09:00"]),
+            "channel": ["email", "phone"],
+        }
+    )
+    result = support_contact_count_30d(make_tables(orders=orders, support_contacts=contacts))
+    assert result.loc["O1"] == 0.0

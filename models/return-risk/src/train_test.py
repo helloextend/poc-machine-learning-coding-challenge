@@ -18,10 +18,19 @@ def _frame(n: int = 200) -> pd.DataFrame:
     )
 
 
-def test_split_fraction() -> None:
-    train_part, test_part = train.shuffle_split(_frame(), test_size=0.2)
-    assert len(test_part) == 40  # 20% of 200
-    assert len(train_part) == 160
+def test_temporal_split_holds_out_most_recent_window() -> None:
+    frame = _frame()
+    train_part, holdout = train.temporal_split(frame, holdout_months=3)
+    assert len(train_part) + len(holdout) == len(frame)
+    cutoff = frame["checkout_ts"].max() - pd.DateOffset(months=3)
+    assert (train_part["checkout_ts"] <= cutoff).all()
+    assert (holdout["checkout_ts"] > cutoff).all()
+
+
+def test_temporal_split_never_trains_on_the_future() -> None:
+    """Every training row must pre-date every holdout row -- a shuffle breaks this."""
+    train_part, holdout = train.temporal_split(_frame())
+    assert train_part["checkout_ts"].max() < holdout["checkout_ts"].min()
 
 
 def test_fit_returns_scoring_model() -> None:
